@@ -1,0 +1,10 @@
+{
+  "project": "devsecops-sre-platform",
+  "service": "security-platform",
+  "environment": "development",
+  "exposure": "internal",
+  "service_criticality": "high",
+  "default_dependency_type": "direct_runtime",
+  "default_package_status": "existing_package",
+  "default_exploitability": "unknown"
+}

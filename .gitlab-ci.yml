@@ -1,0 +1,114 @@
+stages:
+  - validate
+  - dependency_scan
+  - container_scan
+  - risk_scoring
+  - quality_gate
+
+variables:
+  REPORT_DIR: "reports"
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+
+validate_project_structure:
+  stage: validate
+  image: alpine:latest
+  script:
+    - echo "Validating project structure..."
+    - test -f README.md
+    - test -d security
+    - test -f security/service_context.json
+    - test -f security/risk_scoring_engine.py
+    - test -f security/quality_gate.py
+    - mkdir -p reports
+    - echo "Project structure is valid."
+
+python_dependency_scan:
+  stage: dependency_scan
+  image: python:3.11
+  script:
+    - echo "Starting Python dependency scan with pip-audit..."
+    - mkdir -p reports
+    - pip install --upgrade pip
+    - pip install pip-audit
+    - |
+      if [ -f requirements.txt ]; then
+        echo "requirements.txt detected. Running pip-audit..."
+        pip-audit -r requirements.txt -f json -o reports/pip-audit-report.json || true
+      else
+        echo "No requirements.txt found. Creating empty pip-audit report."
+        echo '{"dependencies":[]}' > reports/pip-audit-report.json
+      fi
+  artifacts:
+    paths:
+      - reports/pip-audit-report.json
+    expire_in: 1 week
+
+node_dependency_scan:
+  stage: dependency_scan
+  image: node:20
+  script:
+    - echo "Starting Node.js dependency scan with npm audit..."
+    - mkdir -p reports
+    - |
+      if [ -f package-lock.json ]; then
+        echo "package-lock.json detected. Running npm audit..."
+        npm audit --json > reports/npm-audit-report.json || true
+      else
+        echo "No package-lock.json found. Creating empty npm audit report."
+        echo '{"vulnerabilities":{}}' > reports/npm-audit-report.json
+      fi
+  artifacts:
+    paths:
+      - reports/npm-audit-report.json
+    expire_in: 1 week
+
+trivy_filesystem_scan:
+  stage: container_scan
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  script:
+    - echo "Starting Trivy filesystem scan..."
+    - mkdir -p reports
+    - trivy fs --scanners vuln,secret,misconfig --format json --output reports/trivy-fs-report.json . || true
+  artifacts:
+    paths:
+      - reports/trivy-fs-report.json
+    expire_in: 1 week
+
+risk_scoring:
+  stage: risk_scoring
+  image: python:3.11
+  needs:
+    - job: python_dependency_scan
+      artifacts: true
+    - job: node_dependency_scan
+      artifacts: true
+    - job: trivy_filesystem_scan
+      artifacts: true
+  script:
+    - echo "Calculating risk score..."
+    - python security/risk_scoring_engine.py
+    - cat reports/security-risk-report.json
+  artifacts:
+    paths:
+      - reports/security-risk-report.json
+    expire_in: 1 week
+
+security_quality_gate:
+  stage: quality_gate
+  image: python:3.11
+  needs:
+    - job: risk_scoring
+      artifacts: true
+  script:
+    - echo "Running Security Quality Gate..."
+    - python security/quality_gate.py
+  artifacts:
+    paths:
+      - reports/security-risk-report.json
+    expire_in: 1 week
