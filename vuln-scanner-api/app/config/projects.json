@@ -1,0 +1,14 @@
+{
+  "projects": [
+    {
+      "project_id": "security-platform",
+      "name": "DevSecOps SRE Platform",
+      "path": "/app/projects/devsecops-sre-platform",
+      "environment": "development",
+      "exposure": "internal",
+      "service_criticality": "high",
+      "technologies": ["python", "node", "docker"],
+      "scan_enabled": true
+    }
+  ]
+}

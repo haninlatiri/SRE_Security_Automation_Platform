@@ -1,0 +1,44 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+
+  vuln-scanner-api:
+    build:
+      context: ./vuln-scanner-api
+      dockerfile: Dockerfile
+    container_name: vuln-scanner-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      MONGO_URI: "mongodb://mongodb:27017"
+      MONGO_DATABASE: "devsecops_sre_platform"
+      DAILY_SCAN_DEMO_MODE: "true"
+    depends_on:
+      - mongodb
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      N8N_HOST: "0.0.0.0"
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: "http"
+      GENERIC_TIMEZONE: "Africa/Tunis"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      - vuln-scanner-api
+
+volumes:
+  mongodb_data:
+  n8n_data:
