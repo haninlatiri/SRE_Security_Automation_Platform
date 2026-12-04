@@ -23,6 +23,30 @@ services:
     depends_on:
       - mongodb
 
+  vuln-scanner-worker:
+    build:
+      context: ./vuln-scanner-api
+      dockerfile: Dockerfile
+
+    container_name: vuln-scanner-worker
+
+    command: python -m app.worker
+
+    environment:
+      MONGO_URI: "mongodb://mongodb:27017"
+      MONGO_DATABASE: "devsecops_sre_platform"
+      DAILY_SCAN_DEMO_MODE: "false"
+
+    volumes:
+      - ./:/app/projects/devsecops-sre-platform:ro
+
+    depends_on:
+      - mongodb
+
+    restart: unless-stopped
+
+    cpus: "1.0"
+    mem_limit: 1g
   n8n:
     image: n8nio/n8n:latest
     container_name: n8n

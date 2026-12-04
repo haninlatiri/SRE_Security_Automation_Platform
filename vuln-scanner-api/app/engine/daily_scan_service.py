@@ -7,7 +7,10 @@ from typing import Any, Dict, List, Optional
 from app.database.mongo_client import MongoClientManager
 from app.engine.daily_diff_engine import DailyDiffEngine
 from app.engine.report_generator import ReportGenerator
-
+from app.normalizers.vulnerability_normalizer import VulnerabilityNormalizer
+from app.scanners.python_dependency_scanner import PythonDependencyScanner
+from app.scanners.node_dependency_scanner import NodeDependencyScanner
+from app.scanners.trivy_scanner import TrivyScanner
 
 class DailyScanService:
     """
@@ -24,7 +27,10 @@ class DailyScanService:
         self.mongo = MongoClientManager()
         self.diff_engine = DailyDiffEngine()
         self.report_generator = ReportGenerator()
-
+        self.python_scanner = PythonDependencyScanner()
+        self.node_scanner = NodeDependencyScanner()
+        self.trivy_scanner = TrivyScanner()
+        self.vulnerability_normalizer = VulnerabilityNormalizer()
         self.mongo_connected = self.mongo.connect()
 
     def load_projects(self) -> List[Dict[str, Any]]:
@@ -135,38 +141,126 @@ class DailyScanService:
             "vulnerabilities": scored_vulnerabilities
         }
 
-    def detect_vulnerabilities(self, project: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def detect_vulnerabilities(
+        self,
+        project: Dict[str, Any]
+    ) -> List[Dict[str, Any]]:
         """
-        First professional version:
-        This function prepares the daily scan flow.
+        Detect vulnerabilities using the configured scanners.
 
-        In the next iteration, this part will be connected to:
-        - pip-audit
-        - npm audit / yarn audit
-        - Trivy
+        Demo mode:
+        - returns one controlled fake vulnerability
 
-        For now, the system supports a demo mode for testing the workflow.
+        Real mode:
+        - pip-audit for Python
+        - npm audit for Node.js
+        - Trivy for filesystem vulnerabilities, secrets and misconfigurations
+        - normalization and deduplication
         """
 
-        demo_mode = os.getenv("DAILY_SCAN_DEMO_MODE", "false").lower() == "true"
+        demo_mode = (
+            os.getenv(
+                "DAILY_SCAN_DEMO_MODE",
+                "false"
+            ).lower()
+            == "true"
+        )
 
-        if not demo_mode:
-            return []
+        # -----------------------------------------------------
+        # Demo mode
+        # -----------------------------------------------------
 
-        return [
-            {
-                "source": "daily-scan-demo",
-                "type": "dependency_vulnerability",
-                "package": "demo-package",
-                "current_version": "1.0.0",
-                "vulnerability_id": "CVE-DEMO-0001",
-                "severity": "HIGH",
-                "cvss": 7.5,
-                "fix_available": True,
-                "fixed_version": "1.0.1"
-            }
-        ]
+        if demo_mode:
+            return [
+                {
+                    "source": "daily-scan-demo",
+                    "type": "dependency_vulnerability",
+                    "package": "demo-package",
+                    "current_version": "1.0.0",
+                    "vulnerability_id": "CVE-DEMO-0001",
+                    "severity": "HIGH",
+                    "cvss": 7.5,
+                    "fix_available": True,
+                    "fixed_version": "1.0.1"
+                }
+            ]
 
+        # -----------------------------------------------------
+        # Real scan mode
+        # -----------------------------------------------------
+
+        project_path = project.get("path")
+
+        if not project_path:
+            raise ValueError(
+                f"Project path is missing for "
+                f"{project.get('project_id')}"
+            )
+
+        technologies = {
+            str(technology).lower()
+            for technology in project.get(
+                "technologies",
+                []
+            )
+        }
+
+        scanner_results = []
+
+        # -----------------------------------------------------
+        # Python dependencies
+        # -----------------------------------------------------
+
+        if "python" in technologies:
+            python_result = self.python_scanner.scan(
+                project_path
+            )
+
+            scanner_results.append(
+                python_result
+            )
+
+        # -----------------------------------------------------
+        # Node.js dependencies
+        # -----------------------------------------------------
+
+        if "node" in technologies:
+            node_result = self.node_scanner.scan(
+                project_path
+            )
+
+            scanner_results.append(
+                node_result
+            )
+
+        # -----------------------------------------------------
+        # Trivy filesystem scan
+        # -----------------------------------------------------
+
+        trivy_result = self.trivy_scanner.scan(
+            project_path
+        )
+
+        scanner_results.append(
+            trivy_result
+        )
+
+        # -----------------------------------------------------
+        # Normalize + deduplicate scanner results
+        # -----------------------------------------------------
+
+        normalized_result = (
+            self.vulnerability_normalizer
+            .normalize_scan_results(
+                scanner_results=scanner_results,
+                project=project
+            )
+        )
+
+        return normalized_result.get(
+            "vulnerabilities",
+            []
+        )
     def calculate_risk_score(
         self,
         vulnerability: Dict[str, Any],
